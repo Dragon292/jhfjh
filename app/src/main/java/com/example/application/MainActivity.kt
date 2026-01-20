@@ -15,19 +15,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.application.data.api.RetrofitClient
+import com.example.application.data.models.Employee
 import com.example.application.ui.theme.ApplicationTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         setContent {
             ApplicationTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainScreen()
+                    SimpleEmployeeApp()
                 }
             }
         }
@@ -35,11 +37,20 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel = viewModel()) {
-    val employees by viewModel.employees.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val error by viewModel.error.collectAsState()
-    val apiStatus by viewModel.apiStatus.collectAsState()
+fun SimpleEmployeeApp() {
+    var employees by remember { mutableStateOf<List<Employee>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var apiStatus by remember { mutableStateOf("Не проверено") }
+
+    val scope = rememberCoroutineScope()
+
+    // Проверяем API при запуске
+    LaunchedEffect(Unit) {
+        checkApiHealth { status ->
+            apiStatus = status
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -53,7 +64,7 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
             color = MaterialTheme.colorScheme.primary
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         // Статус API
         Card(
@@ -65,10 +76,22 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
                     MaterialTheme.colorScheme.errorContainer
             )
         ) {
-            Text(
-                text = apiStatus,
-                modifier = Modifier.padding(12.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = apiStatus)
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Text(
+                    text = "${employees.size} сотрудников",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -79,16 +102,27 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Сотрудники (${employees.size})",
+                text = "Сотрудники",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
             )
 
             Button(
-                onClick = { viewModel.refresh() },
+                onClick = {
+                    isLoading = true
+                    error = null
+
+                    scope.launch {
+                        loadEmployees { loadedEmployees, success, errorMessage ->
+                            employees = loadedEmployees
+                            isLoading = false
+                            error = errorMessage
+                        }
+                    }
+                },
                 enabled = !isLoading
             ) {
-                Text(if (isLoading) "Обновление..." else "Обновить")
+                Text(if (isLoading) "Загрузка..." else "Загрузить")
             }
         }
 
@@ -102,7 +136,7 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Загрузка сотрудников...")
+                    Text("Загрузка данных...")
                 }
             }
         } else if (error != null) {
@@ -110,18 +144,41 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(16.dp)
+                ) {
                     Text(
-                        text = "❌ Ошибка",
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
+                        text = "Ошибка",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
                     )
+
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = error!!)
+
+                    Text(
+                        text = error!!,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    Button(onClick = { viewModel.refresh() }) {
-                        Text("Повторить попытку")
+                    Button(
+                        onClick = {
+                            isLoading = true
+                            error = null
+
+                            scope.launch {
+                                loadEmployees { loadedEmployees, success, errorMessage ->
+                                    employees = loadedEmployees
+                                    isLoading = false
+                                    error = errorMessage
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Повторить")
                     }
                 }
             }
@@ -131,10 +188,10 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Нет данных о сотрудниках")
+                    Text("Данные не загружены")
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Проверьте подключение к API",
+                        text = "Нажмите кнопку 'Загрузить'",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -146,7 +203,7 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(employees) { employee ->
-                    EmployeeCard(employee = employee)
+                    SimpleEmployeeCard(employee = employee)
                 }
             }
         }
@@ -154,7 +211,7 @@ fun MainScreen(viewModel: com.example.application.ui.viewmodel.EmployeeViewModel
 }
 
 @Composable
-fun EmployeeCard(employee: com.example.application.data.models.Employee) {
+fun SimpleEmployeeCard(employee: Employee) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -180,7 +237,7 @@ fun EmployeeCard(employee: com.example.application.data.models.Employee) {
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            employee.workPhone?.let { phone ->
+            employee.mobilePhone?.let { phone ->
                 Row {
                     Text("Телефон: ", fontWeight = FontWeight.SemiBold)
                     Text(phone)
@@ -199,5 +256,45 @@ fun EmployeeCard(employee: com.example.application.data.models.Employee) {
                 }
             }
         }
+    }
+}
+
+// Функция проверки здоровья API
+private fun checkApiHealth(onResult: (String) -> Unit) {
+    Thread {
+        try {
+            val url = java.net.URL("http://192.168.4.68:8000/api/health")
+            val connection = url.openConnection() as java.net.HttpURLConnection
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+
+            if (connection.responseCode == 200) {
+                onResult("✅ API доступен")
+            } else {
+                onResult("❌ API ошибка: ${connection.responseCode}")
+            }
+        } catch (e: Exception) {
+            onResult("❌ Ошибка подключения: ${e.message}")
+        }
+    }.start()
+}
+
+// Функция загрузки сотрудников
+private suspend fun loadEmployees(onResult: (List<Employee>, Boolean, String?) -> Unit) {
+    try {
+        val response = RetrofitClient.apiService.getEmployees()
+
+        if (response.isSuccessful) {
+            val apiResponse = response.body()
+            if (apiResponse?.success == true && apiResponse.data != null) {
+                onResult(apiResponse.data, true, null)
+            } else {
+                onResult(emptyList(), false, apiResponse?.message ?: "Ошибка данных")
+            }
+        } else {
+            onResult(emptyList(), false, "HTTP ошибка: ${response.code()}")
+        }
+    } catch (e: Exception) {
+        onResult(emptyList(), false, "Ошибка: ${e.message}")
     }
 }
