@@ -1,46 +1,63 @@
-package com.example.application
+package com.example.application.ui.viewmodel
 
-import Employee
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.application.data.repository.EmployeeRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class EmployeeViewModel : ViewModel() {
-    private val _users = MutableLiveData<List<Employee>>()
-    val users: LiveData<List<Employee>> = _users
+    private val repository = EmployeeRepository()
 
-    private val _error = MutableLiveData<String?>()
-    val error: LiveData<String?> = _error
+    private val _employees = MutableStateFlow<List<com.example.application.data.models.Employee>>(emptyList())
+    val employees: StateFlow<List<com.example.application.data.models.Employee>> = _employees.asStateFlow()
 
-    private val _isLoading = MutableLiveData<Boolean>()
-    val isLoading: LiveData<Boolean> = _isLoading
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    fun fetchEmployees() {
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _apiStatus = MutableStateFlow("Проверка...")
+    val apiStatus: StateFlow<String> = _apiStatus.asStateFlow()
+
+    init {
+        checkApiHealth()
+        loadEmployees()
+    }
+
+    private fun checkApiHealth() {
         viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
-
-            try {
-                val response = RetrofitClient.apiService.getEmployees()
-                _users.value = response
-            } catch (e: Exception) {
-                _error.value = e.message ?: "Ошибка загрузки данных"
-            } finally {
-                _isLoading.value = false
+            val result = repository.checkHealth()
+            _apiStatus.value = if (result.isSuccess) {
+                "✅ API доступен"
+            } else {
+                "❌ API недоступен"
             }
         }
     }
 
-//    fun createEmployee(emp: Employee) {
-//        viewModelScope.launch {
-//            try {
-//                RetrofitClient.apiService.createEmployee(emp)
-//                fetchEmployees() // Обновляем список
-//            } catch (e: Exception) {
-//                _error.value = e.message ?: "Ошибка создания пользователя"
-//            }
-//        }
-//    }
+    fun loadEmployees() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            _error.value = null
+
+            val result = repository.getEmployees()
+
+            result.onSuccess { employeesList ->
+                _employees.value = employeesList
+            }.onFailure { exception ->
+                _error.value = "Ошибка: ${exception.message}"
+            }
+
+            _isLoading.value = false
+        }
+    }
+
+    fun refresh() {
+        _employees.value = emptyList()
+        loadEmployees()
+    }
 }
